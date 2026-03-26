@@ -8,7 +8,7 @@ posix_ipc
 ipython
 termcolor
 packaging
-gym[atari]
+gym[atari]<0.26.0
 cpprb
 gpustat
 pygame

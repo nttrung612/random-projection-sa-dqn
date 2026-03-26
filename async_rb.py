@@ -200,4 +200,7 @@ class AsyncReplayBuffer(object):
             res['next_obs'] = self.next_state
             return res
 
-
+    def close(self):
+        if not self.synchronous:
+            self.pool.close()
+            self.pool.join()

@@ -62,7 +62,7 @@ def main(args):
         env = wrap_deepmind(env, **env_params)
         env = wrap_pytorch(env)
 
-    state = env.reset()
+    state, _ = env.reset()
     dtype = state.dtype
     logger.log("env_shape: {}, num of actions: {}".format(env.observation_space.shape, env.action_space.n))
 
@@ -81,9 +81,14 @@ def main(args):
         if all_best_idx:
             model_frame_idx = max(all_best_idx)
             model_name = 'best_frame_{}.pth'.format(model_frame_idx)
-        else:
+        elif all_idx:
             model_frame_idx = max(all_idx)
             model_name = 'frame_{}.pth'.format(model_frame_idx)
+        else:
+            logger.log("No models found in " + prefix + ", exiting.")
+            logger.close()
+            env.close()
+            return
         model_path = os.path.join(prefix, model_name)
 
     logger.log('model loaded from ' + model_path)
@@ -97,7 +102,7 @@ def main(args):
     seed = random.randint(0, sys.maxsize)
     logger.log('reseting env with seed', seed)
     env.seed(seed)
-    state = env.reset()
+    state, _ = env.reset()
     start_time = time.time()
     if training_config['use_async_env']:
         # Create an environment in a separate process, run asychronously
@@ -155,7 +160,8 @@ def main(args):
             async_env.async_step(action)
             next_state, reward, done, _ = async_env.wait_step()
         else:
-            next_state, reward, done, _ = env.step(action)
+            next_state, reward, terminated, truncated, _ = env.step(action)
+            done = terminated or truncated
 
         state = next_state
         episode_reward += reward
@@ -178,7 +184,7 @@ def main(args):
             if training_config['use_async_env']:
                 state = async_env.reset()
             else:
-                state = env.reset()
+                state, _ = env.reset()
             all_rewards.append(episode_reward)
             episode_reward = 0
             this_episode_frame = 1
@@ -192,6 +198,11 @@ def main(args):
     logger.log(np.mean(all_rewards),'+-',np.std(all_rewards))
     if certify:
         logger.log(certified*1.0/frame_idx)
+
+    logger.close()
+    env.close()
+    if training_config['use_async_env']:
+        async_env.close()
 
 
 if __name__ == "__main__":

@@ -282,14 +282,14 @@ def mini_test(model, config, logger, dtype, num_episodes=10, max_frames_per_epis
         env = make_atari(env_id)
         env = wrap_deepmind(env, **env_params)
         env = wrap_pytorch(env)
-    state = env.reset()
+    state, _ = env.reset()
     all_rewards = []
     episode_reward = 0
 
     seed = random.randint(0, sys.maxsize)
     logger.log('reseting env with seed', seed)
     env.seed(seed)
-    state = env.reset()
+    state, _ = env.reset()
 
     episode_idx = 1
     this_episode_frame = 1
@@ -298,7 +298,8 @@ def mini_test(model, config, logger, dtype, num_episodes=10, max_frames_per_epis
         if dtype in UINTS:
             state_tensor /= 255
         action = model.act(state_tensor)[0]
-        next_state, reward, done, _ = env.step(action)
+        next_state, reward, terminated, truncated, _ = env.step(action)
+        done = terminated or truncated
 
         # logger.log(action)
         state = next_state
@@ -309,7 +310,7 @@ def mini_test(model, config, logger, dtype, num_episodes=10, max_frames_per_epis
 
         if done:
             logger.log('reseting env with seed', seed)
-            state = env.reset()
+            state, _ = env.reset()
             all_rewards.append(episode_reward)
             logger.log('episode {}/{} reward: {:6g}'.format(episode_idx, num_episodes, all_rewards[-1]))
             episode_reward = 0
@@ -324,12 +325,19 @@ def mini_test(model, config, logger, dtype, num_episodes=10, max_frames_per_epis
 
 def main(args):
     config = load_config(args)
-    prefix = config['env_id']
+    if 'save_dir' in config and config['save_dir']:
+        prefix = config['save_dir']
+    else:
+        prefix = config['env_id']
+        if config.get('name_suffix'):
+            prefix += config['name_suffix']
+        if config.get('path_prefix'):
+           prefix = os.path.join(config['path_prefix'], prefix)
     training_config = config['training_config']
-    if config['name_suffix']:
-        prefix += config['name_suffix']
-    if config['path_prefix']:
-       prefix = os.path.join(config['path_prefix'], prefix)
+    # if config['name_suffix']:
+    #     prefix += config['name_suffix']
+    # if config['path_prefix']:
+    #    prefix = os.path.join(config['path_prefix'], prefix)
     if not os.path.exists(prefix):
         os.makedirs(prefix)
 
@@ -354,7 +362,7 @@ def main(args):
     random.seed(seed)
     torch.manual_seed(seed)
 
-    state = env.reset()
+    state, _ = env.reset()
     dtype = state.dtype
     logger.log("env_shape: {}, num of actions: {}".format(env.observation_space.shape, env.action_space.n))
     if "NoFrameskip" in env_id:
@@ -548,6 +556,7 @@ def main(args):
                 state_tensor = torch.from_numpy(np.ascontiguousarray(state)).unsqueeze(0).cuda().to(torch.float32)
                 if dtype in UINTS:
                     state_tensor /= 255
+                ori_state_tensor = torch.clone(state_tensor)
                 action = current_model.act(state_tensor, act_epsilon)[0]
 
         # torch.cuda.synchronize()
@@ -558,7 +567,8 @@ def main(args):
         if training_config['use_async_env']:
             async_env.async_step(action)
         else:
-            next_state, reward, done, _ = env.step(action)
+            next_state, reward, terminated, truncated, _ = env.step(action)
+            done = terminated or truncated
         log_time('env_time', time.time() - t)
 
 
@@ -627,7 +637,7 @@ def main(args):
             if training_config['use_async_env']:
                 state = async_env.reset()
             else:
-                state = env.reset()
+                state, _ = env.reset()
             all_rewards.append(episode_reward)
             episode_reward = 0
         log_time('env_time', time.time() - t)
@@ -693,6 +703,13 @@ def main(args):
                 torch.save(current_model.features.state_dict(), '{}/best_frame_{}.pth'.format(prefix, frame_idx))
 
         log_time.log_time('total', time.time() - frame_start)
+
+    logger.close()
+    env.close()
+    if training_config['use_async_env']:
+        async_env.close()
+    if training_config['use_async_rb']:
+        replay_buffer.close()
 
 
 if __name__ == "__main__":

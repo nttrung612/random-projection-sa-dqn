@@ -26,7 +26,7 @@ def worker_initializer(env_id, env_params, seed, save_frames=False):
     seed = random.randint(0, sys.maxsize)
     print('reseting env with seed', seed, 'in initializer')
     env.seed(seed)
-    state = env.reset()
+    state, _ = env.reset()
     env.seed(seed)
     print('state shape', state.shape)
 
@@ -64,7 +64,8 @@ def display_initializer():
 
 def worker_step(action):
     global env, return_unprocessed
-    next_state, reward, done, info = env.step(action)
+    next_state, reward, terminated, truncated, info = env.step(action)
+    done = terminated or truncated
     if return_unprocessed:
         return next_state, reward, done, info, env.unprocessed_frame
     else:
@@ -147,7 +148,8 @@ def recorder_step(pixels, action, reward, epi_reward, done, info):
 
 def worker_reset():
     global env
-    return env.reset()
+    state, _ = env.reset()
+    return state
 
 def worker_seed(seed):
     global env
@@ -236,3 +238,12 @@ class AsyncEnv(object):
     def seed(self, seed):
         return self.pool.apply(worker_seed, (seed, ))
 
+    def close(self):
+        self.pool.close()
+        self.pool.join()
+        if self.draw:
+            self.display_pool.close()
+            self.display_pool.join()
+        if self.record:
+            self.record_pool.close()
+            self.record_pool.join()

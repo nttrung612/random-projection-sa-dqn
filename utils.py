@@ -25,6 +25,10 @@ class Logger(object):
             print(*args, **kwargs, file = self.log_file)
             self.log_file.flush()
 
+    def close(self):
+        if self.log_file:
+            self.log_file.close()
+
 
 class ActEpsilonScheduler(object):
     def __init__(self, epsilon_start = 1.0, epsilon_final = 0.01, epsilon_decay = 30000, method = 'linear', start_frame = 0, decay_zero = None):

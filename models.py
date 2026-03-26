@@ -8,7 +8,7 @@ import torch.nn.functional as F
 sys.path.append("./auto_LiRPA")
 from auto_LiRPA import BoundedModule
 import math
-
+from random_projection import RPLNLayer, ResRPLayer
 
 USE_CUDA = torch.cuda.is_available()
 Variable = lambda *args, **kwargs: autograd.Variable(*args, **kwargs).cuda() if USE_CUDA else autograd.Variable(*args, **kwargs)
@@ -17,9 +17,8 @@ class Flatten(nn.Module):
     def forward(self, x):
         return x.view(x.size(0), -1)
 
-
 class QNetwork(nn.Module):
-    def __init__(self, name, env, input_shape, num_actions, robust=False, width=1):
+    def __init__(self, name, env, input_shape, num_actions, robust=False, width=1, d_prime=4096):
         super(QNetwork, self).__init__()
         self.env = env
         self.input_shape = input_shape
@@ -31,7 +30,10 @@ class QNetwork(nn.Module):
                 nn.ReLU(),
                 nn.Linear(128*width, 128*width),
                 nn.ReLU(),
-                nn.Linear(128*width, self.env.action_space.n)
+                RPLNLayer(128*width, d_prime),
+                # ResRPLayer(128*width, d_prime),
+                nn.Linear(d_prime, self.env.action_space.n)
+                # nn.Linear(128*width, self.env.action_space.n)
             )
         elif name == 'CnnDQN':
             self.features = nn.Sequential(
@@ -44,10 +46,13 @@ class QNetwork(nn.Module):
                 Flatten(),
                 nn.Linear(3136*width, 512*width),
                 nn.ReLU(),
-                nn.Linear(512*width, self.num_actions)
+                RPLNLayer(512*width, d_prime),
+                # ResRPLayer(512*width, d_prime),
+                nn.Linear(d_prime, self.num_actions)
+                # nn.Linear(512*width, self.num_actions)
             )
         elif name == 'DuelingCnnDQN':
-            self.features = DuelingCnnDQN(input_shape, num_actions, width)
+            self.features = DuelingCnnDQN(input_shape, num_actions, width, d_prime)
         else:
             raise NotImplementedError('{} network structure not implemented.'.format(name))
 
@@ -71,7 +76,7 @@ class QNetwork(nn.Module):
 
 
 class DuelingCnnDQN(nn.Module):
-    def __init__(self, input_shape, num_actions, width=1):
+    def __init__(self, input_shape, num_actions, width=1, d_prime=4096):
         super(DuelingCnnDQN, self).__init__()
         self.input_shape = input_shape
         self.num_actions = num_actions
@@ -88,13 +93,19 @@ class DuelingCnnDQN(nn.Module):
         self.advantage = nn.Sequential(
             nn.Linear(3136*width, 512*width),
             nn.ReLU(),
-            nn.Linear(512*width, self.num_actions)
+            RPLNLayer(512*width, d_prime),
+            # ResRPLayer(512*width, d_prime),
+            nn.Linear(d_prime, self.num_actions)
+            # nn.Linear(512*width, self.num_actions)
         )
 
         self.value = nn.Sequential(
             nn.Linear(3136*width, 512*width),
             nn.ReLU(),
-            nn.Linear(512*width, 1)
+            RPLNLayer(512*width, d_prime),
+            # ResRPLayer(512*width, d_prime),
+            nn.Linear(d_prime, 1)
+            # nn.Linear(512*width, 1)
         )
 
     def forward(self, x):
